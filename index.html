@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MedCore DSA — Hospital Emergency & Patient Management</title>
+    <link rel="icon" type="image/png" href="logo.png">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <!-- Login Screen -->
+    <div id="loginScreen" class="login-overlay">
+        <div class="login-card">
+            <div class="login-brand">
+                <img src="logo.png" alt="MedCore Logo" class="brand-logo login-logo">
+                <h2>MedCore DSA</h2>
+                <p>Hospital Emergency &amp; Patient Management</p>
+            </div>
+            <form id="loginForm">
+                <div class="form-group">
+                    <label>Email</label>
+                    <input type="email" id="loginUser" placeholder="Enter hospital email" required>
+                </div>
+                <div class="form-group">
+                    <label>Password</label>
+                    <input type="password" id="loginPass" placeholder="Enter password" required>
+                </div>
+                <p id="loginError" class="login-error hidden">Invalid email or password.</p>
+                <button type="submit" class="btn primary login-btn">Sign In to System</button>
+            </form>
+        </div>
+    </div>
+
+    <div id="appLayout" class="app-layout hidden">
+        <!-- Sidebar Navigation -->
+        <aside class="sidebar">
+            <div class="brand">
+                <img src="logo.png" alt="MedCore Logo" class="brand-logo">
+                <div>
+                    <h2>MedCore</h2>
+                    <span>Hospital Management</span>
+                </div>
+            </div>
+
+            <nav class="nav-menu">
+                <button class="nav-btn active" data-page="page-dashboard">Dashboard</button>
+                <button class="nav-btn" data-page="page-register">Register Patient</button>
+                <button class="nav-btn" data-page="page-queues">Triage &amp; OPD Queues</button>
+                <button class="nav-btn" data-page="page-ward">Admitted Ward</button>
+                <button class="nav-btn" data-page="page-search">CNIC Search &amp; Reports</button>
+                <button class="nav-btn" data-page="page-ambulance">Ambulance Route</button>
+            </nav>
+
+            <div class="sidebar-footer">
+                <div class="server-pill" id="serverPill">Connecting...</div>
+                <button id="logoutBtn" class="btn secondary logout-btn">Logout</button>
+            </div>
+        </aside>
+
+        <!-- Main Content Area -->
+        <div class="main-wrapper">
+            <header class="topbar">
+                <h1 id="pageTitle">Dashboard Overview</h1>
+                <div id="statusToast" class="toast hidden"></div>
+            </header>
+
+            <main class="content">
+                <!-- PAGE 1: DASHBOARD -->
+                <section id="page-dashboard" class="page active">
+                    <div class="kpi-grid">
+                        <div class="kpi-card urgent">
+                            <span class="kpi-label">Emergency Queue</span>
+                            <strong class="kpi-value" id="kpiEmergency">0</strong>
+                        </div>
+                        <div class="kpi-card info">
+                            <span class="kpi-label">Normal OPD Queue</span>
+                            <strong class="kpi-value" id="kpiOpd">0</strong>
+                        </div>
+                        <div class="kpi-card success">
+                            <span class="kpi-label">Admitted in Ward</span>
+                            <strong class="kpi-value" id="kpiAdmitted">0</strong>
+                        </div>
+                        <div class="kpi-card neutral">
+                            <span class="kpi-label">Next Auto Patient ID</span>
+                            <strong class="kpi-value" id="kpiNextId">#100</strong>
+                        </div>
+                    </div>
+
+                    <div class="card">
+                        <h3>Recent Doctor / Reception Actions</h3>
+                        <ul id="recentLogsList" class="log-list">
+                            <li class="muted">No actions recorded yet.</li>
+                        </ul>
+                    </div>
+                </section>
+
+                <!-- PAGE 2: PATIENT REGISTRATION -->
+                <section id="page-register" class="page">
+                    <div class="card form-card">
+                        <div class="card-header-row">
+                            <h3>New Patient Registration</h3>
+                            <span class="badge" id="autoIdBadge">Auto ID: #100</span>
+                        </div>
+                        <form id="patientForm" class="form-grid">
+                            <div class="form-group">
+                                <label>CNIC Number (XXXXX-XXXXXXX-X)</label>
+                                <input type="text" id="cnic" maxlength="15" inputmode="numeric" placeholder="33100-1234567-1" required>
+                            </div>
+                            <div class="form-group">
+                                <label>Full Name</label>
+                                <input type="text" id="patientName" placeholder="e.g. Muhammad Ali" required>
+                            </div>
+                            <div class="form-group">
+                                <label>Age</label>
+                                <input type="number" id="age" min="0" max="120" required>
+                            </div>
+                            <div class="form-group">
+                                <label>Condition / Diagnosis</label>
+                                <select id="condition" required>
+                                    <option value="">-- Select Condition --</option>
+                                    <option value="Heart Attack">Heart Attack</option>
+                                    <option value="Cardiac Arrest">Cardiac Arrest</option>
+                                    <option value="Severe Chest Pain">Severe Chest Pain</option>
+                                    <option value="Stroke">Stroke</option>
+                                    <option value="Head Injury">Head Injury</option>
+                                    <option value="Road Accident">Road Accident</option>
+                                    <option value="Severe Bleeding">Severe Bleeding</option>
+                                    <option value="Breathing Difficulty">Breathing Difficulty</option>
+                                    <option value="Bone Fracture">Bone Fracture</option>
+                                    <option value="Joint Dislocation">Joint Dislocation</option>
+                                    <option value="High Fever">High Fever</option>
+                                    <option value="Dengue Fever">Dengue Fever</option>
+                                    <option value="Fever">Fever</option>
+                                    <option value="Flu / Cold">Flu / Cold</option>
+                                    <option value="Cough">Cough</option>
+                                    <option value="Headache / Migraine">Headache / Migraine</option>
+                                    <option value="Stomach Pain">Stomach Pain</option>
+                                    <option value="Food Poisoning">Food Poisoning</option>
+                                    <option value="Skin Allergy">Skin Allergy</option>
+                                    <option value="Routine Checkup">Routine Checkup</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label>Priority (1-5): <strong id="severityVal">2</strong> <span id="severityTag" class="tag opd">OPD</span></label>
+                                <input type="range" id="severity" min="1" max="5" value="2">
+                            </div>
+                            <div class="form-group">
+                                <label>Department</label>
+                                <select id="department" required>
+                                    <option value="General OPD">General OPD</option>
+                                    <option value="Emergency">Emergency</option>
+                                    <option value="Cardiology">Cardiology</option>
+                                    <option value="Orthopedics">Orthopedics</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label>Estimated Bill (PKR)</label>
+                                <input type="number" id="billAmount" min="0" value="1500" required>
+                            </div>
+                            <div class="form-actions">
+                                <button type="submit" class="btn primary">Register Patient</button>
+                            </div>
+                        </form>
+                    </div>
+                </section>
+
+                <!-- PAGE 3: TRIAGE & OPD QUEUES -->
+                <section id="page-queues" class="page">
+                    <div class="toolbar">
+                        <button id="undoButton" class="btn warning">Undo Last Action</button>
+                    </div>
+                    <div class="split-grid">
+                        <div class="card">
+                            <div class="card-header-row">
+                                <h3>Emergency Queue</h3>
+                                <button id="treatEmergency" class="btn danger">Treat Next</button>
+                            </div>
+                            <table>
+                                <thead>
+                                    <tr><th>ID</th><th>CNIC</th><th>Name</th><th>Condition</th><th>Severity</th></tr>
+                                </thead>
+                                <tbody id="emergencyTable"></tbody>
+                            </table>
+                        </div>
+                        <div class="card">
+                            <div class="card-header-row">
+                                <h3>Normal OPD Queue</h3>
+                                <button id="treatOPD" class="btn primary">Treat Next</button>
+                            </div>
+                            <table>
+                                <thead>
+                                    <tr><th>ID</th><th>CNIC</th><th>Name</th><th>Condition</th><th>Severity</th></tr>
+                                </thead>
+                                <tbody id="opdTable"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- PAGE 4: ADMITTED WARD & PRESCRIPTIONS -->
+                <section id="page-ward" class="page">
+                    <div class="split-grid">
+                        <div class="card">
+                            <h3>Admitted Patients</h3>
+                            <form id="admitForm" class="search-bar">
+                                <input type="number" id="admitPatientId" placeholder="Enter Patient ID to Admit (e.g. 100)" required>
+                                <button type="submit" class="btn primary">Admit to Ward</button>
+                            </form>
+                            <table>
+                                <thead>
+                                    <tr><th>ID</th><th>CNIC</th><th>Name</th><th>Dept</th><th>Action</th></tr>
+                                </thead>
+                                <tbody id="admittedTable"></tbody>
+                            </table>
+                        </div>
+                        <div class="card">
+                            <h3>Add Prescription / Medical Report</h3>
+                            <form id="prescriptionForm" class="form-grid single-col">
+                                <div class="form-group">
+                                    <label>Patient ID</label>
+                                    <input type="number" id="prescPatientId" placeholder="e.g. 100" required>
+                                </div>
+                                <div class="form-group">
+                                    <label>Date</label>
+                                    <input type="date" id="prescDate" required>
+                                </div>
+                                <div class="form-group">
+                                    <label>Medicine</label>
+                                    <input type="text" id="prescMed" placeholder="e.g. Panadol 500mg" required>
+                                </div>
+                                <div class="form-group">
+                                    <label>Doctor Notes</label>
+                                    <input type="text" id="prescNotes" placeholder="e.g. Twice a day after meal" required>
+                                </div>
+                                <button type="submit" class="btn primary">Add Report to History</button>
+                            </form>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- PAGE 5: CNIC SEARCH & REPORTS -->
+                <section id="page-search" class="page">
+                    <div class="card">
+                        <h3>Search Patient by CNIC or ID</h3>
+                        <div class="search-bar">
+                            <input type="text" id="searchCnic" maxlength="15" inputmode="numeric" placeholder="Enter CNIC (e.g. 33100-1234567-1)">
+                            <button id="searchButton" class="btn primary">Search CNIC</button>
+                            <input type="number" id="searchId" placeholder="Or Patient ID (e.g. 100)" style="max-width: 190px;">
+                            <button id="searchIdButton" class="btn secondary">Search ID</button>
+                        </div>
+                        <div id="searchProfile" class="profile-box muted">Enter a CNIC to view patient record and medical reports.</div>
+
+                        <div id="reportNavigator" class="report-box hidden">
+                            <div class="card-header-row">
+                                <h4 id="reportTitle">Current Report</h4>
+                                <div>
+                                    <button id="previousPrescription" class="btn secondary">Previous Report</button>
+                                    <button id="nextPrescription" class="btn secondary">Next Report</button>
+                                </div>
+                            </div>
+                            <p id="prescriptionResult" class="report-content"></p>
+                        </div>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-header-row">
+                            <h3>Master Directory Sorting</h3>
+                            <div>
+                                <button id="sortId" class="btn secondary">Sort by ID</button>
+                                <button id="sortBill" class="btn secondary">Sort by Highest Bill</button>
+                                <button id="sortAge" class="btn secondary">Sort by Age</button>
+                            </div>
+                        </div>
+                        <table>
+                            <thead>
+                                <tr><th>ID</th><th>CNIC</th><th>Name</th><th>Age</th><th>Dept</th><th>Bill (PKR)</th></tr>
+                            </thead>
+                            <tbody id="sortedTable"></tbody>
+                        </table>
+                    </div>
+                </section>
+
+                <!-- PAGE 6: AMBULANCE ROUTE FINDER -->
+                <section id="page-ambulance" class="page">
+                    <div class="card">
+                        <h3>Ambulance Shortest Route Finder</h3>
+                        <p class="muted">Origin: <strong>Civil Hospital</strong>. Select an emergency location in Faisalabad to compute the shortest path.</p>
+                        <div class="search-bar">
+                            <select id="locationSelect">
+                                <option value="">-- Select Emergency Location --</option>
+                                <option value="1">1. Jaranwala Road</option>
+                                <option value="2">2. Clock Tower</option>
+                                <option value="3">3. Susan Road</option>
+                                <option value="4">4. Peoples Colony</option>
+                                <option value="5">5. D-Ground</option>
+                                <option value="6">6. Batala Colony</option>
+                                <option value="7">7. Allied Mor</option>
+                            </select>
+                            <button id="findRoute" class="btn primary">Find Shortest Route</button>
+                        </div>
+                        <div id="routeResult" class="route-box muted">Select a location and click "Find Shortest Route".</div>
+                    </div>
+                </section>
+            </main>
+        </div>
+    </div>
+
+    <script src="app.js"></script>
+</body>
+</html>
