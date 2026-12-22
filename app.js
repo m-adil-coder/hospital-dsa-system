@@ -7,16 +7,20 @@ const DEFAULT_CLOUD_URL = "https://medcore-hospital.onrender.com";
 
 function updateSyncPill(pendingCount = 0, synced = false) {
     const pill = document.getElementById("syncPill");
+    const mPill = document.getElementById("mSyncPill");
     if (!pill) return;
     if (!navigator.onLine) {
         pill.textContent = pendingCount > 0 ? `Offline (${pendingCount} unsynced)` : "Offline Mode";
         pill.className = "server-pill";
+        if (mPill) { mPill.textContent = "Offline"; mPill.className = "m-pill"; }
     } else if (synced || pendingCount === 0) {
         pill.textContent = "Cloud Synced";
         pill.className = "server-pill online";
+        if (mPill) { mPill.textContent = "Synced"; mPill.className = "m-pill ok"; }
     } else {
         pill.textContent = `Syncing (${pendingCount})...`;
         pill.className = "server-pill";
+        if (mPill) { mPill.textContent = "Syncing"; mPill.className = "m-pill"; }
     }
 }
 
@@ -91,6 +95,7 @@ document.getElementById("loginForm").addEventListener("submit", function(e) {
         errEl.classList.add("hidden");
         document.getElementById("loginScreen").classList.add("hidden");
         document.getElementById("appLayout").classList.remove("hidden");
+        document.getElementById("mobileBottomNav")?.classList.remove("hidden");
         fetchQueues();
     } else {
         errEl.classList.remove("hidden");
@@ -99,6 +104,7 @@ document.getElementById("loginForm").addEventListener("submit", function(e) {
 
 document.getElementById("logoutBtn").addEventListener("click", () => {
     document.getElementById("appLayout").classList.add("hidden");
+    document.getElementById("mobileBottomNav")?.classList.add("hidden");
     document.getElementById("loginScreen").classList.remove("hidden");
     document.getElementById("loginForm").reset();
 });
@@ -129,17 +135,24 @@ document.getElementById("menuToggle")?.addEventListener("click", () => {
 });
 backdropEl?.addEventListener("click", closeMobileMenu);
 
-document.querySelectorAll(".nav-btn").forEach(btn => {
-    btn.addEventListener("click", () => {
-        document.querySelectorAll(".nav-btn").forEach(b => b.classList.remove("active"));
-        document.querySelectorAll(".page").forEach(p => p.classList.remove("active"));
-        btn.classList.add("active");
-        const target = btn.getAttribute("data-page");
-        document.getElementById(target).classList.add("active");
-        document.getElementById("pageTitle").textContent = pageTitles[target] || "MedCore";
-        if (target === "page-search") loadSorted("id");
-        closeMobileMenu();
+function navigateTo(target) {
+    document.querySelectorAll(".nav-btn, .m-nav-btn").forEach(b => {
+        b.classList.toggle("active", b.getAttribute("data-page") === target);
     });
+    document.querySelectorAll(".page").forEach(p => p.classList.remove("active"));
+    document.getElementById(target).classList.add("active");
+    document.getElementById("pageTitle").textContent = pageTitles[target] || "MedCore";
+    if (target === "page-search") loadSorted("id");
+    closeMobileMenu();
+}
+
+document.querySelectorAll(".nav-btn, .m-nav-btn[data-page]").forEach(btn => {
+    btn.addEventListener("click", () => navigateTo(btn.getAttribute("data-page")));
+});
+
+document.getElementById("mobileMoreBtn")?.addEventListener("click", () => {
+    sidebarEl?.classList.toggle("open");
+    backdropEl?.classList.toggle("open");
 });
 
 function showToast(msg, isError = false) {
