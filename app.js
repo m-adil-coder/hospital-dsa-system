@@ -3,7 +3,7 @@ const API_URL = window.location.origin.startsWith("http")
     : "http://localhost:8080";
 
 // Silent Automatic SQLite-to-Cloud Sync (just like resto-pos sync.js)
-const DEFAULT_CLOUD_URL = "https://medcore-hospital-adil.onrender.com";
+const DEFAULT_CLOUD_URL = "https://medcore-hospital.onrender.com";
 
 function updateSyncPill(pendingCount = 0, synced = false) {
     const pill = document.getElementById("syncPill");
@@ -73,7 +73,7 @@ async function syncToCloud() {
 
 window.addEventListener("online", syncToCloud);
 window.addEventListener("offline", () => updateSyncPill(0, false));
-setInterval(syncToCloud, 15000);
+setInterval(syncToCloud, 5000);
 syncToCloud();
 
 // Private Hospital Admin Account
@@ -116,6 +116,19 @@ const pageTitles = {
     "page-ambulance": "Ambulance Shortest Route Finder"
 };
 
+// Mobile Sidebar Drawer Toggle
+const sidebarEl = document.getElementById("sidebar");
+const backdropEl = document.getElementById("sidebarBackdrop");
+function closeMobileMenu() {
+    sidebarEl?.classList.remove("open");
+    backdropEl?.classList.remove("open");
+}
+document.getElementById("menuToggle")?.addEventListener("click", () => {
+    sidebarEl?.classList.toggle("open");
+    backdropEl?.classList.toggle("open");
+});
+backdropEl?.addEventListener("click", closeMobileMenu);
+
 document.querySelectorAll(".nav-btn").forEach(btn => {
     btn.addEventListener("click", () => {
         document.querySelectorAll(".nav-btn").forEach(b => b.classList.remove("active"));
@@ -124,6 +137,8 @@ document.querySelectorAll(".nav-btn").forEach(btn => {
         const target = btn.getAttribute("data-page");
         document.getElementById(target).classList.add("active");
         document.getElementById("pageTitle").textContent = pageTitles[target] || "MedCore";
+        if (target === "page-search") loadSorted("id");
+        closeMobileMenu();
     });
 });
 
@@ -289,6 +304,7 @@ document.getElementById("patientForm").addEventListener("submit", async function
         this.reset();
         updateSeverityUI(1);
         fetchQueues();
+        syncToCloud();
     }
 });
 
