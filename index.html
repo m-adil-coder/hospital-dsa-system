@@ -53,6 +53,7 @@
 
             <div class="sidebar-footer">
                 <div class="server-pill" id="serverPill">Connecting...</div>
+                <div class="server-pill" id="syncPill" style="margin-top:6px;">Local Offline Ready</div>
                 <button id="logoutBtn" class="btn secondary logout-btn">Logout</button>
             </div>
         </aside>
@@ -141,8 +142,11 @@
                                 </select>
                             </div>
                             <div class="form-group">
-                                <label>Priority (1-5): <strong id="severityVal">2</strong> <span id="severityTag" class="tag opd">OPD</span></label>
-                                <input type="range" id="severity" min="1" max="5" value="2">
+                                <label>Priority: <strong id="severityVal">1</strong> <span id="severityTag" class="tag opd">OPD</span></label>
+                                <select id="severity">
+                                    <option value="1">1 — Normal (OPD)</option>
+                                    <option value="2">2 — Emergency (Critical)</option>
+                                </select>
                             </div>
                             <div class="form-group">
                                 <label>Department</label>
@@ -175,6 +179,7 @@
                                 <h3>Emergency Queue</h3>
                                 <button id="treatEmergency" class="btn danger">Treat Next</button>
                             </div>
+                            <div id="nextEmergencyBox" class="next-patient-box urgent">No patient waiting.</div>
                             <table>
                                 <thead>
                                     <tr><th>ID</th><th>CNIC</th><th>Name</th><th>Condition</th><th>Severity</th></tr>
@@ -187,6 +192,7 @@
                                 <h3>Normal OPD Queue</h3>
                                 <button id="treatOPD" class="btn primary">Treat Next</button>
                             </div>
+                            <div id="nextOpdBox" class="next-patient-box info">No patient waiting.</div>
                             <table>
                                 <thead>
                                     <tr><th>ID</th><th>CNIC</th><th>Name</th><th>Condition</th><th>Severity</th></tr>

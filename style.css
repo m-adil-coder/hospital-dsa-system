@@ -133,6 +133,12 @@ th { color: var(--muted); font-weight: 600; background: #f8fafc; }
 .profile-box, .report-box, .route-box {
     padding: 14px; background: #f8fafc; border: 1px solid var(--border); border-radius: 8px; margin-top: 12px;
 }
+.next-patient-box {
+    padding: 12px 14px; border-radius: 8px; margin-bottom: 14px; font-size: 13px;
+    background: #f8fafc; border: 1px solid var(--border); border-left: 4px solid var(--primary);
+}
+.next-patient-box.urgent { border-left-color: var(--danger); background: #fef2f2; }
+.next-patient-box.info { border-left-color: var(--primary); background: #f0f9ff; }
 .report-content { margin-top: 10px; font-size: 15px; font-weight: 500; }
 .hidden { display: none !important; }
 .muted { color: var(--muted); font-size: 13px; }

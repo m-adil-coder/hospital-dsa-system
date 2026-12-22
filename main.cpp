@@ -111,7 +111,7 @@ int main() {
             masterBST.insertBST(p);
 
             string queueType;
-            if (p.severity >= 4) {
+            if (p.severity >= 2) {
                 emergencyQueue.insertEmergency(p);
                 queueType = "Emergency Queue";
                 db.savePatient(p, "EMERGENCY");
@@ -449,6 +449,88 @@ int main() {
             {"pathIndices", route.pathIndices},
             {"pathNames", route.pathNames}
         }).dump(), "application/json");
+    });
+
+    // 11. Sync Endpoints (Offline SQLite <-> Online Cloud Server)
+    svr.Get("/api/sync/pending", [](const httplib::Request&, httplib::Response& res) {
+        setCorsHeaders(res);
+        lock_guard<mutex> lock(dsaMutex);
+        auto unsyncedP = db.getUnsyncedPatients();
+        auto unsyncedPr = db.getUnsyncedPrescriptions();
+
+        json pArr = json::array();
+        for (const auto& item : unsyncedP) {
+            json pj = patientToJson(item.first);
+            pj["queueStatus"] = item.second;
+            pArr.push_back(pj);
+        }
+
+        json prArr = json::array();
+        for (const auto& pr : unsyncedPr) {
+            prArr.push_back({
+                {"rowId", pr.rowId},
+                {"patientId", pr.patientId},
+                {"date", pr.date},
+                {"medicine", pr.medicine},
+                {"doctorNotes", pr.notes}
+            });
+        }
+
+        res.set_content(json({{"patients", pArr}, {"prescriptions", prArr}}).dump(), "application/json");
+    });
+
+    svr.Post("/api/sync/mark", [](const httplib::Request& req, httplib::Response& res) {
+        setCorsHeaders(res);
+        try {
+            auto body = json::parse(req.body);
+            vector<int> pIds = body.value("patientIds", vector<int>{});
+            vector<int> prIds = body.value("prescRowIds", vector<int>{});
+            lock_guard<mutex> lock(dsaMutex);
+            db.markAllSynced(pIds, prIds);
+            res.set_content(json({{"success", true}}).dump(), "application/json");
+        } catch (const exception& e) {
+            res.status = 400;
+            res.set_content(json({{"success", false}, {"error", e.what()}}).dump(), "application/json");
+        }
+    });
+
+    svr.Post("/api/sync/push", [](const httplib::Request& req, httplib::Response& res) {
+        setCorsHeaders(res);
+        try {
+            auto body = json::parse(req.body);
+            lock_guard<mutex> lock(dsaMutex);
+            for (const auto& pj : body.value("patients", json::array())) {
+                Patient p;
+                p.id = pj.at("id").get<int>();
+                p.cnic = pj.at("cnic").get<string>();
+                p.name = pj.at("name").get<string>();
+                p.age = pj.at("age").get<int>();
+                p.condition = pj.at("condition").get<string>();
+                p.severity = pj.at("severity").get<int>();
+                p.department = pj.value("department", "General OPD");
+                p.billAmount = pj.value("billAmount", 0.0);
+                p.isAdmitted = pj.value("isAdmitted", false);
+                p.historyHead = p.historyTail = nullptr;
+                string qStatus = pj.value("queueStatus", "NONE");
+
+                masterBST.insertBST(p);
+                db.savePatient(p, qStatus, 1);
+                if (p.id >= nextPatientId) nextPatientId = p.id + 1;
+            }
+            for (const auto& pr : body.value("prescriptions", json::array())) {
+                int pid = pr.at("patientId").get<int>();
+                string d = pr.value("date", "");
+                string m = pr.value("medicine", "");
+                string n = pr.value("doctorNotes", "");
+                Patient* p = masterBST.searchByID(pid);
+                if (p != nullptr) historyManager.addPrescription(p, d, m, n);
+                db.savePrescription(pid, d, m, n, 1);
+            }
+            res.set_content(json({{"success", true}}).dump(), "application/json");
+        } catch (const exception& e) {
+            res.status = 400;
+            res.set_content(json({{"success", false}, {"error", e.what()}}).dump(), "application/json");
+        }
     });
 
     int port = 8080;

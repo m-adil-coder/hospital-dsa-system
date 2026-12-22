@@ -2,6 +2,80 @@ const API_URL = window.location.origin.startsWith("http")
     ? window.location.origin
     : "http://localhost:8080";
 
+// Silent Automatic SQLite-to-Cloud Sync (just like resto-pos sync.js)
+const DEFAULT_CLOUD_URL = "https://medcore-hospital-adil.onrender.com";
+
+function updateSyncPill(pendingCount = 0, synced = false) {
+    const pill = document.getElementById("syncPill");
+    if (!pill) return;
+    if (!navigator.onLine) {
+        pill.textContent = pendingCount > 0 ? `Offline (${pendingCount} unsynced)` : "Offline Mode";
+        pill.className = "server-pill";
+    } else if (synced || pendingCount === 0) {
+        pill.textContent = "Cloud Synced";
+        pill.className = "server-pill online";
+    } else {
+        pill.textContent = `Syncing (${pendingCount})...`;
+        pill.className = "server-pill";
+    }
+}
+
+let syncInProgress = false;
+async function syncToCloud() {
+    if (syncInProgress) return;
+    if (API_URL === DEFAULT_CLOUD_URL) {
+        updateSyncPill(0, true);
+        return;
+    }
+
+    syncInProgress = true;
+    try {
+        const pendingRes = await fetch(`${API_URL}/api/sync/pending`);
+        const pending = await pendingRes.json();
+        const patients = pending.patients || [];
+        const prescriptions = pending.prescriptions || [];
+        const total = patients.length + prescriptions.length;
+
+        if (total === 0) {
+            updateSyncPill(0, true);
+            return;
+        }
+        if (!navigator.onLine) {
+            updateSyncPill(total, false);
+            return;
+        }
+
+        const pushRes = await fetch(`${DEFAULT_CLOUD_URL}/api/sync/push`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ patients, prescriptions })
+        });
+
+        if (pushRes.ok) {
+            await fetch(`${API_URL}/api/sync/mark`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    patientIds: patients.map(p => p.id),
+                    prescRowIds: prescriptions.map(pr => pr.rowId)
+                })
+            });
+            updateSyncPill(0, true);
+        } else {
+            updateSyncPill(total, false);
+        }
+    } catch {
+        updateSyncPill(0, false);
+    } finally {
+        syncInProgress = false;
+    }
+}
+
+window.addEventListener("online", syncToCloud);
+window.addEventListener("offline", () => updateSyncPill(0, false));
+setInterval(syncToCloud, 15000);
+syncToCloud();
+
 // Private Hospital Admin Account
 const VALID_ACCOUNTS = {
     "hospital@gmail.com": "12341234"
@@ -60,41 +134,41 @@ function showToast(msg, isError = false) {
     setTimeout(() => toast.classList.add("hidden"), 4000);
 }
 
-// Live Priority Slider Tag (1-5 scale: 4-5 = Emergency, 1-3 = OPD)
+// Live Priority Tag (1 = Normal OPD, 2 = Emergency)
 const severitySlider = document.getElementById("severity");
 function updateSeverityUI(val) {
     document.getElementById("severityVal").textContent = val;
     const tag = document.getElementById("severityTag");
-    if (val >= 4) {
-        tag.textContent = "CRITICAL (Emergency)";
+    if (val >= 2) {
+        tag.textContent = "Emergency";
         tag.className = "tag crit";
     } else {
-        tag.textContent = "OPD";
+        tag.textContent = "Normal OPD";
         tag.className = "tag opd";
     }
 }
-severitySlider.addEventListener("input", () => updateSeverityUI(Number(severitySlider.value)));
+severitySlider.addEventListener("change", () => updateSeverityUI(Number(severitySlider.value)));
 
-// Condition -> Auto Department & Priority (1-5)
+// Condition -> Auto Department & Priority (1 = Normal, 2 = Emergency)
 const CONDITION_MAP = {
-    "Heart Attack": { dept: "Cardiology", priority: 5 },
-    "Cardiac Arrest": { dept: "Cardiology", priority: 5 },
-    "Severe Chest Pain": { dept: "Cardiology", priority: 4 },
-    "Stroke": { dept: "Emergency", priority: 5 },
-    "Head Injury": { dept: "Emergency", priority: 5 },
-    "Road Accident": { dept: "Emergency", priority: 5 },
-    "Severe Bleeding": { dept: "Emergency", priority: 4 },
-    "Breathing Difficulty": { dept: "Emergency", priority: 4 },
-    "Bone Fracture": { dept: "Orthopedics", priority: 4 },
-    "Joint Dislocation": { dept: "Orthopedics", priority: 3 },
-    "High Fever": { dept: "General OPD", priority: 3 },
-    "Dengue Fever": { dept: "Emergency", priority: 4 },
-    "Fever": { dept: "General OPD", priority: 2 },
+    "Heart Attack": { dept: "Cardiology", priority: 2 },
+    "Cardiac Arrest": { dept: "Cardiology", priority: 2 },
+    "Severe Chest Pain": { dept: "Cardiology", priority: 2 },
+    "Stroke": { dept: "Emergency", priority: 2 },
+    "Head Injury": { dept: "Emergency", priority: 2 },
+    "Road Accident": { dept: "Emergency", priority: 2 },
+    "Severe Bleeding": { dept: "Emergency", priority: 2 },
+    "Breathing Difficulty": { dept: "Emergency", priority: 2 },
+    "Bone Fracture": { dept: "Orthopedics", priority: 2 },
+    "Joint Dislocation": { dept: "Orthopedics", priority: 1 },
+    "High Fever": { dept: "General OPD", priority: 1 },
+    "Dengue Fever": { dept: "Emergency", priority: 2 },
+    "Fever": { dept: "General OPD", priority: 1 },
     "Flu / Cold": { dept: "General OPD", priority: 1 },
     "Cough": { dept: "General OPD", priority: 1 },
-    "Headache / Migraine": { dept: "General OPD", priority: 2 },
-    "Stomach Pain": { dept: "General OPD", priority: 2 },
-    "Food Poisoning": { dept: "General OPD", priority: 3 },
+    "Headache / Migraine": { dept: "General OPD", priority: 1 },
+    "Stomach Pain": { dept: "General OPD", priority: 1 },
+    "Food Poisoning": { dept: "General OPD", priority: 1 },
     "Skin Allergy": { dept: "General OPD", priority: 1 },
     "Routine Checkup": { dept: "General OPD", priority: 1 }
 };
@@ -130,11 +204,24 @@ async function fetchQueues() {
         const admittedTable = document.getElementById("admittedTable");
         const logsList = document.getElementById("recentLogsList");
 
-        emergencyTable.innerHTML = (data.emergency || []).map(p => `
+        const emList = data.emergency || [];
+        const opdList = data.opd || [];
+
+        const nextEmBox = document.getElementById("nextEmergencyBox");
+        nextEmBox.innerHTML = emList.length
+            ? `<strong>Next Patient:</strong> #${emList[0].id} — <strong>${emList[0].name}</strong> | CNIC: ${emList[0].cnic} | ${emList[0].condition} (Priority: ${emList[0].severity})`
+            : `<span class="muted">No emergency patient waiting.</span>`;
+
+        const nextOpdBox = document.getElementById("nextOpdBox");
+        nextOpdBox.innerHTML = opdList.length
+            ? `<strong>Next Patient:</strong> #${opdList[0].id} — <strong>${opdList[0].name}</strong> | CNIC: ${opdList[0].cnic} | ${opdList[0].condition} (Priority: ${opdList[0].severity})`
+            : `<span class="muted">No OPD patient waiting.</span>`;
+
+        emergencyTable.innerHTML = emList.map(p => `
             <tr><td>#${p.id}</td><td>${p.cnic}</td><td>${p.name}</td><td>${p.condition}</td><td><strong>${p.severity}</strong></td></tr>
         `).join("") || `<tr><td colspan="5" class="muted">No emergency patients waiting.</td></tr>`;
 
-        opdTable.innerHTML = (data.opd || []).map(p => `
+        opdTable.innerHTML = opdList.map(p => `
             <tr><td>#${p.id}</td><td>${p.cnic}</td><td>${p.name}</td><td>${p.condition}</td><td>${p.severity}</td></tr>
         `).join("") || `<tr><td colspan="5" class="muted">No OPD patients waiting.</td></tr>`;
 
@@ -198,10 +285,9 @@ document.getElementById("patientForm").addEventListener("submit", async function
     const data = await res.json();
     showToast(data.success ? data.message : data.error, !data.success);
     if (data.success) {
+        syncToCloud();
         this.reset();
-        document.getElementById("severityVal").textContent = "5";
-        document.getElementById("severityTag").textContent = "OPD";
-        document.getElementById("severityTag").className = "tag opd";
+        updateSeverityUI(1);
         fetchQueues();
     }
 });
@@ -209,6 +295,7 @@ document.getElementById("patientForm").addEventListener("submit", async function
 document.getElementById("treatEmergency").addEventListener("click", async () => {
     const res = await fetch(`${API_URL}/api/treat/next`, { method: "POST" });
     const data = await res.json();
+    if (data.success) syncToCloud();
     showToast(data.success ? data.message : data.error, !data.success);
     fetchQueues();
 });
@@ -216,6 +303,7 @@ document.getElementById("treatEmergency").addEventListener("click", async () => 
 document.getElementById("treatOPD").addEventListener("click", async () => {
     const res = await fetch(`${API_URL}/api/treat/opd`, { method: "POST" });
     const data = await res.json();
+    if (data.success) syncToCloud();
     showToast(data.success ? data.message : data.error, !data.success);
     fetchQueues();
 });
@@ -227,6 +315,7 @@ async function dischargePatient(id) {
         body: JSON.stringify({ id })
     });
     const data = await res.json();
+    if (data.success) syncToCloud();
     showToast(data.success ? data.message : data.error, !data.success);
     fetchQueues();
 }
@@ -242,6 +331,7 @@ document.getElementById("admitForm").addEventListener("submit", async function(e
     const data = await res.json();
     showToast(data.success ? data.message : data.error, !data.success);
     if (data.success) {
+        syncToCloud();
         this.reset();
         fetchQueues();
     }
@@ -250,6 +340,7 @@ document.getElementById("admitForm").addEventListener("submit", async function(e
 document.getElementById("undoButton").addEventListener("click", async () => {
     const res = await fetch(`${API_URL}/api/undo`, { method: "POST" });
     const data = await res.json();
+    if (data.success) syncToCloud();
     showToast(data.success ? data.message : data.error, !data.success);
     fetchQueues();
 });
@@ -269,7 +360,10 @@ document.getElementById("prescriptionForm").addEventListener("submit", async fun
     });
     const data = await res.json();
     showToast(data.success ? data.message : data.error, !data.success);
-    if (data.success) this.reset();
+    if (data.success) {
+        syncToCloud();
+        this.reset();
+    }
 });
 
 function renderReport() {

@@ -44,7 +44,9 @@ public:
             "department TEXT,"
             "bill_amount REAL,"
             "is_admitted INTEGER,"
-            "queue_status TEXT"
+            "queue_status TEXT,"
+            "updated_at TEXT DEFAULT CURRENT_TIMESTAMP,"
+            "synced INTEGER DEFAULT 0"
             ");"
         );
 
@@ -54,21 +56,29 @@ public:
             "patient_id INTEGER NOT NULL,"
             "date TEXT,"
             "medicine TEXT,"
-            "doctor_notes TEXT"
+            "doctor_notes TEXT,"
+            "updated_at TEXT DEFAULT CURRENT_TIMESTAMP,"
+            "synced INTEGER DEFAULT 0"
             ");"
         );
+
+        // Safely add sync columns if upgrading an existing hospital.db
+        sqlite3_exec(db, "ALTER TABLE patients ADD COLUMN updated_at TEXT DEFAULT CURRENT_TIMESTAMP;", nullptr, nullptr, nullptr);
+        sqlite3_exec(db, "ALTER TABLE patients ADD COLUMN synced INTEGER DEFAULT 0;", nullptr, nullptr, nullptr);
+        sqlite3_exec(db, "ALTER TABLE prescriptions ADD COLUMN updated_at TEXT DEFAULT CURRENT_TIMESTAMP;", nullptr, nullptr, nullptr);
+        sqlite3_exec(db, "ALTER TABLE prescriptions ADD COLUMN synced INTEGER DEFAULT 0;", nullptr, nullptr, nullptr);
     }
 
     ~Database() {
         if (db) sqlite3_close(db);
     }
 
-    void savePatient(const Patient& p, const string& queueStatus) {
+    void savePatient(const Patient& p, const string& queueStatus, int synced = 0) {
         if (!db) return;
         const char* sql =
             "INSERT OR REPLACE INTO patients "
-            "(id, cnic, name, age, condition, severity, department, bill_amount, is_admitted, queue_status) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);";
+            "(id, cnic, name, age, condition, severity, department, bill_amount, is_admitted, queue_status, updated_at, synced) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?);";
 
         sqlite3_stmt* stmt;
         if (sqlite3_prepare_v2(db, sql, -1, &stmt, nullptr) == SQLITE_OK) {
@@ -82,6 +92,7 @@ public:
             sqlite3_bind_double(stmt, 8, p.billAmount);
             sqlite3_bind_int(stmt, 9, p.isAdmitted ? 1 : 0);
             sqlite3_bind_text(stmt, 10, queueStatus.c_str(), -1, SQLITE_TRANSIENT);
+            sqlite3_bind_int(stmt, 11, synced);
             sqlite3_step(stmt);
             sqlite3_finalize(stmt);
         }
@@ -89,7 +100,7 @@ public:
 
     void updatePatientStatus(int id, bool isAdmitted, const string& queueStatus) {
         if (!db) return;
-        const char* sql = "UPDATE patients SET is_admitted = ?, queue_status = ? WHERE id = ?;";
+        const char* sql = "UPDATE patients SET is_admitted = ?, queue_status = ?, updated_at = CURRENT_TIMESTAMP, synced = 0 WHERE id = ?;";
         sqlite3_stmt* stmt;
         if (sqlite3_prepare_v2(db, sql, -1, &stmt, nullptr) == SQLITE_OK) {
             sqlite3_bind_int(stmt, 1, isAdmitted ? 1 : 0);
@@ -100,17 +111,87 @@ public:
         }
     }
 
-    void savePrescription(int patientId, const string& date, const string& medicine, const string& notes) {
+    void savePrescription(int patientId, const string& date, const string& medicine, const string& notes, int synced = 0) {
         if (!db) return;
-        const char* sql = "INSERT INTO prescriptions (patient_id, date, medicine, doctor_notes) VALUES (?, ?, ?, ?);";
+        const char* sql = "INSERT INTO prescriptions (patient_id, date, medicine, doctor_notes, updated_at, synced) VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, ?);";
         sqlite3_stmt* stmt;
         if (sqlite3_prepare_v2(db, sql, -1, &stmt, nullptr) == SQLITE_OK) {
             sqlite3_bind_int(stmt, 1, patientId);
             sqlite3_bind_text(stmt, 2, date.c_str(), -1, SQLITE_TRANSIENT);
             sqlite3_bind_text(stmt, 3, medicine.c_str(), -1, SQLITE_TRANSIENT);
             sqlite3_bind_text(stmt, 4, notes.c_str(), -1, SQLITE_TRANSIENT);
+            sqlite3_bind_int(stmt, 5, synced);
             sqlite3_step(stmt);
             sqlite3_finalize(stmt);
+        }
+    }
+
+    vector<pair<Patient, string>> getUnsyncedPatients() {
+        vector<pair<Patient, string>> list;
+        if (!db) return list;
+        const char* sql =
+            "SELECT id, cnic, name, age, condition, severity, department, bill_amount, is_admitted, queue_status "
+            "FROM patients WHERE synced = 0;";
+        sqlite3_stmt* stmt;
+        if (sqlite3_prepare_v2(db, sql, -1, &stmt, nullptr) == SQLITE_OK) {
+            while (sqlite3_step(stmt) == SQLITE_ROW) {
+                Patient p;
+                p.id = sqlite3_column_int(stmt, 0);
+                p.cnic = reinterpret_cast<const char*>(sqlite3_column_text(stmt, 1));
+                p.name = reinterpret_cast<const char*>(sqlite3_column_text(stmt, 2));
+                p.age = sqlite3_column_int(stmt, 3);
+                p.condition = reinterpret_cast<const char*>(sqlite3_column_text(stmt, 4));
+                p.severity = sqlite3_column_int(stmt, 5);
+                p.department = reinterpret_cast<const char*>(sqlite3_column_text(stmt, 6));
+                p.billAmount = sqlite3_column_double(stmt, 7);
+                p.isAdmitted = sqlite3_column_int(stmt, 8) != 0;
+                const char* qs = reinterpret_cast<const char*>(sqlite3_column_text(stmt, 9));
+                p.historyHead = p.historyTail = nullptr;
+                list.push_back({p, qs ? qs : "NONE"});
+            }
+            sqlite3_finalize(stmt);
+        }
+        return list;
+    }
+
+    struct SyncPresc { int rowId; int patientId; string date; string medicine; string notes; };
+    vector<SyncPresc> getUnsyncedPrescriptions() {
+        vector<SyncPresc> list;
+        if (!db) return list;
+        const char* sql = "SELECT id, patient_id, date, medicine, doctor_notes FROM prescriptions WHERE synced = 0;";
+        sqlite3_stmt* stmt;
+        if (sqlite3_prepare_v2(db, sql, -1, &stmt, nullptr) == SQLITE_OK) {
+            while (sqlite3_step(stmt) == SQLITE_ROW) {
+                SyncPresc sp;
+                sp.rowId = sqlite3_column_int(stmt, 0);
+                sp.patientId = sqlite3_column_int(stmt, 1);
+                sp.date = reinterpret_cast<const char*>(sqlite3_column_text(stmt, 2));
+                sp.medicine = reinterpret_cast<const char*>(sqlite3_column_text(stmt, 3));
+                sp.notes = reinterpret_cast<const char*>(sqlite3_column_text(stmt, 4));
+                list.push_back(sp);
+            }
+            sqlite3_finalize(stmt);
+        }
+        return list;
+    }
+
+    void markAllSynced(const vector<int>& patientIds, const vector<int>& prescRowIds) {
+        if (!db) return;
+        for (int id : patientIds) {
+            sqlite3_stmt* stmt;
+            if (sqlite3_prepare_v2(db, "UPDATE patients SET synced = 1 WHERE id = ?;", -1, &stmt, nullptr) == SQLITE_OK) {
+                sqlite3_bind_int(stmt, 1, id);
+                sqlite3_step(stmt);
+                sqlite3_finalize(stmt);
+            }
+        }
+        for (int rid : prescRowIds) {
+            sqlite3_stmt* stmt;
+            if (sqlite3_prepare_v2(db, "UPDATE prescriptions SET synced = 1 WHERE id = ?;", -1, &stmt, nullptr) == SQLITE_OK) {
+                sqlite3_bind_int(stmt, 1, rid);
+                sqlite3_step(stmt);
+                sqlite3_finalize(stmt);
+            }
         }
     }
 

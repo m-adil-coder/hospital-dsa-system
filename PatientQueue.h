@@ -38,10 +38,10 @@ public:
         return count;
     }
 
-    // Adds a normal OPD patient at the rear (severity 1 to 3).
+    // Adds a normal OPD patient at the rear (Priority 1).
     // Time: O(1).
     bool enqueueOPD(const Patient& p) {
-        if (p.severity < 1 || p.severity > 3)
+        if (p.severity < 1 || p.severity > 1)
             return false;
 
         Node* newNode = new Node(p);

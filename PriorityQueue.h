@@ -68,10 +68,10 @@ public:
         return static_cast<int>(heap.size());
     }
 
-    // Adds a patient only when severity is from 4 to 5 (scale 1-5).
+    // Adds an emergency patient (Priority 2; >= 2 supported for backward compatibility).
     // Time: O(log n) (amortized for vector growth).
     bool insertEmergency(Patient p) {
-        if (p.severity < 4 || p.severity > 5)
+        if (p.severity < 2 || p.severity > 10)
             return false;
 
         HeapItem item;
