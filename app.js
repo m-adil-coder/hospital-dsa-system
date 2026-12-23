@@ -40,34 +40,42 @@ async function syncToCloud() {
         const prescriptions = pending.prescriptions || [];
         const total = patients.length + prescriptions.length;
 
-        if (total === 0) {
-            updateSyncPill(0, true);
-            return;
-        }
-        if (!navigator.onLine) {
-            updateSyncPill(total, false);
-            return;
-        }
-
-        const pushRes = await fetch(`${DEFAULT_CLOUD_URL}/api/sync/push`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ patients, prescriptions })
-        });
-
-        if (pushRes.ok) {
-            await fetch(`${API_URL}/api/sync/mark`, {
+        if (total > 0) {
+            const pushRes = await fetch(`${DEFAULT_CLOUD_URL}/api/sync/push`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                    patientIds: patients.map(p => p.id),
-                    prescRowIds: prescriptions.map(pr => pr.rowId)
-                })
+                body: JSON.stringify({ patients, prescriptions })
             });
-            updateSyncPill(0, true);
-        } else {
-            updateSyncPill(total, false);
+
+            if (pushRes.ok) {
+                await fetch(`${API_URL}/api/sync/mark`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        patientIds: patients.map(p => p.id),
+                        prescRowIds: prescriptions.map(pr => pr.rowId)
+                    })
+                });
+            }
         }
+
+        // Pull online cloud records down to local Desktop SQLite (2-way sync)
+        try {
+            const pullRes = await fetch(`${DEFAULT_CLOUD_URL}/api/sync/pull`);
+            if (pullRes.ok) {
+                const cloudData = await pullRes.json();
+                if ((cloudData.patients || []).length > 0) {
+                    await fetch(`${API_URL}/api/sync/push`, {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ patients: cloudData.patients })
+                    });
+                    fetchQueues();
+                }
+            }
+        } catch {}
+
+        updateSyncPill(0, true);
     } catch {
         updateSyncPill(0, false);
     } finally {

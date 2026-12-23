@@ -453,7 +453,30 @@ int main() {
         }).dump(), "application/json");
     });
 
-    // 11. Sync Endpoints (Offline SQLite <-> Online Cloud Server)
+    // 11. Sync Endpoints (2-Way Offline SQLite <-> Online Cloud Server)
+    svr.Get("/api/sync/pull", [](const httplib::Request&, httplib::Response& res) {
+        setCorsHeaders(res);
+        lock_guard<mutex> lock(dsaMutex);
+
+        auto emList = emergencyQueue.getAllEmergencyPatients();
+        auto opdList = opdQueue.getAllOPDPatients();
+        auto allList = masterBST.getInorderSortedByID();
+
+        json pArr = json::array();
+        for (const auto& p : allList) {
+            string qStatus = "NONE";
+            for (const auto& e : emList) if (e.id == p.id) { qStatus = "EMERGENCY"; break; }
+            if (qStatus == "NONE") {
+                for (const auto& o : opdList) if (o.id == p.id) { qStatus = "OPD"; break; }
+            }
+            json pj = patientToJson(p);
+            pj["queueStatus"] = qStatus;
+            pArr.push_back(pj);
+        }
+
+        res.set_content(json({{"patients", pArr}}).dump(), "application/json");
+    });
+
     svr.Get("/api/sync/pending", [](const httplib::Request&, httplib::Response& res) {
         setCorsHeaders(res);
         lock_guard<mutex> lock(dsaMutex);
@@ -515,12 +538,35 @@ int main() {
                 p.historyHead = p.historyTail = nullptr;
                 string qStatus = pj.value("queueStatus", "NONE");
 
+                bool alreadyExists = (masterBST.searchByID(p.id) != nullptr);
                 masterBST.insertBST(p);
                 db.savePatient(p, qStatus, 1);
-                if (qStatus == "EMERGENCY") emergencyQueue.insertEmergency(p);
-                else if (qStatus == "OPD") opdQueue.enqueueOPD(p);
+                if (!alreadyExists) {
+                    if (qStatus == "EMERGENCY") emergencyQueue.insertEmergency(p);
+                    else if (qStatus == "OPD") opdQueue.enqueueOPD(p);
+                }
                 if (p.isAdmitted && wardList.findAdmitted(p.id) == nullptr) wardList.admitPatient(p);
                 if (p.id >= nextPatientId) nextPatientId = p.id + 1;
+
+                // Also merge nested prescriptions if sent from /api/sync/pull
+                for (const auto& pr : pj.value("prescriptions", json::array())) {
+                    string d = pr.value("date", "");
+                    string m = pr.value("medicine", "");
+                    string n = pr.value("doctorNotes", "");
+                    Patient* targetP = masterBST.searchByID(p.id);
+                    bool dup = false;
+                    if (targetP != nullptr) {
+                        PrescriptionNode* cur = targetP->historyHead;
+                        while (cur != nullptr) {
+                            if (cur->date == d && cur->medicine == m && cur->doctorNotes == n) { dup = true; break; }
+                            cur = cur->next;
+                        }
+                        if (!dup) {
+                            historyManager.addPrescription(targetP, d, m, n);
+                            db.savePrescription(p.id, d, m, n, 1);
+                        }
+                    }
+                }
             }
             for (const auto& pr : body.value("prescriptions", json::array())) {
                 int pid = pr.at("patientId").get<int>();
@@ -528,8 +574,18 @@ int main() {
                 string m = pr.value("medicine", "");
                 string n = pr.value("doctorNotes", "");
                 Patient* p = masterBST.searchByID(pid);
-                if (p != nullptr) historyManager.addPrescription(p, d, m, n);
-                db.savePrescription(pid, d, m, n, 1);
+                bool dup = false;
+                if (p != nullptr) {
+                    PrescriptionNode* cur = p->historyHead;
+                    while (cur != nullptr) {
+                        if (cur->date == d && cur->medicine == m && cur->doctorNotes == n) { dup = true; break; }
+                        cur = cur->next;
+                    }
+                    if (!dup) {
+                        historyManager.addPrescription(p, d, m, n);
+                        db.savePrescription(pid, d, m, n, 1);
+                    }
+                }
             }
             res.set_content(json({{"success", true}}).dump(), "application/json");
         } catch (const exception& e) {
