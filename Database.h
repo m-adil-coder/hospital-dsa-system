@@ -1,9 +1,15 @@
 #ifndef DATABASE_H
 #define DATABASE_H
 
+#include <cstdlib>
 #include <iostream>
 #include <string>
+#include <vector>
+#include <utility>
 #include "sqlite3.h"
+#ifdef USE_POSTGRES
+#include <libpq-fe.h>
+#endif
 #include "Patient.h"
 #include "PriorityQueue.h"
 #include "PatientQueue.h"
@@ -16,20 +22,88 @@ using namespace std;
 class Database {
 private:
     sqlite3* db;
+#ifdef USE_POSTGRES
+    PGconn* pg;
+#endif
+    bool usePg;
 
     void execSQL(const string& sql) {
         char* errMsg = nullptr;
         int rc = sqlite3_exec(db, sql.c_str(), nullptr, nullptr, &errMsg);
         if (rc != SQLITE_OK) {
-            cerr << "SQL Error: " << (errMsg ? errMsg : "unknown") << endl;
+            cerr << "SQLite Error: " << (errMsg ? errMsg : "unknown") << endl;
             sqlite3_free(errMsg);
         }
     }
 
+#ifdef USE_POSTGRES
+    void execPG(const string& sql) {
+        PGresult* res = PQexec(pg, sql.c_str());
+        if (PQresultStatus(res) != PGRES_COMMAND_OK) {
+            cerr << "PostgreSQL Error: " << PQerrorMessage(pg) << endl;
+        }
+        PQclear(res);
+    }
+
+    bool ensurePgConnected() {
+        if (!usePg) return false;
+        if (pg && PQstatus(pg) == CONNECTION_OK) return true;
+        const char* url = getenv("DATABASE_URL");
+        if (!url || !*url) return false;
+        if (pg) PQfinish(pg);
+        pg = PQconnectdb(url);
+        return pg && PQstatus(pg) == CONNECTION_OK;
+    }
+#endif
+
 public:
-    Database(const string& dbPath = "hospital.db") : db(nullptr) {
+    Database(const string& dbPath = "hospital.db") : db(nullptr), usePg(false) {
+#ifdef USE_POSTGRES
+        pg = nullptr;
+        const char* pgUrl = getenv("DATABASE_URL");
+        if (pgUrl && *pgUrl) {
+            pg = PQconnectdb(pgUrl);
+            if (PQstatus(pg) == CONNECTION_OK) {
+                usePg = true;
+                cout << "Connected to PostgreSQL Cloud Database!" << endl;
+                execPG(
+                    "CREATE TABLE IF NOT EXISTS patients ("
+                    "id INTEGER PRIMARY KEY,"
+                    "cnic TEXT NOT NULL,"
+                    "name TEXT NOT NULL,"
+                    "age INTEGER,"
+                    "condition TEXT,"
+                    "severity INTEGER,"
+                    "department TEXT,"
+                    "bill_amount DOUBLE PRECISION,"
+                    "is_admitted INTEGER,"
+                    "queue_status TEXT,"
+                    "updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,"
+                    "synced INTEGER DEFAULT 1"
+                    ");"
+                );
+                execPG(
+                    "CREATE TABLE IF NOT EXISTS prescriptions ("
+                    "id SERIAL PRIMARY KEY,"
+                    "patient_id INTEGER NOT NULL,"
+                    "date TEXT,"
+                    "medicine TEXT,"
+                    "doctor_notes TEXT,"
+                    "updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,"
+                    "synced INTEGER DEFAULT 1"
+                    ");"
+                );
+                return;
+            } else {
+                cerr << "PostgreSQL connection failed, falling back to SQLite: "
+                     << PQerrorMessage(pg) << endl;
+                PQfinish(pg);
+                pg = nullptr;
+            }
+        }
+#endif
         if (sqlite3_open(dbPath.c_str(), &db) != SQLITE_OK) {
-            cerr << "Cannot open database: " << sqlite3_errmsg(db) << endl;
+            cerr << "Cannot open SQLite database: " << sqlite3_errmsg(db) << endl;
             return;
         }
 
@@ -62,7 +136,6 @@ public:
             ");"
         );
 
-        // Safely add sync columns if upgrading an existing hospital.db
         sqlite3_exec(db, "ALTER TABLE patients ADD COLUMN updated_at TEXT DEFAULT CURRENT_TIMESTAMP;", nullptr, nullptr, nullptr);
         sqlite3_exec(db, "ALTER TABLE patients ADD COLUMN synced INTEGER DEFAULT 0;", nullptr, nullptr, nullptr);
         sqlite3_exec(db, "ALTER TABLE prescriptions ADD COLUMN updated_at TEXT DEFAULT CURRENT_TIMESTAMP;", nullptr, nullptr, nullptr);
@@ -70,10 +143,44 @@ public:
     }
 
     ~Database() {
+#ifdef USE_POSTGRES
+        if (pg) PQfinish(pg);
+#endif
         if (db) sqlite3_close(db);
     }
 
+    string getEngineName() const {
+        return usePg ? "postgresql" : "sqlite";
+    }
+
     void savePatient(const Patient& p, const string& queueStatus, int synced = 0) {
+#ifdef USE_POSTGRES
+        if (ensurePgConnected()) {
+            string idS = to_string(p.id);
+            string ageS = to_string(p.age);
+            string sevS = to_string(p.severity);
+            string billS = to_string(p.billAmount);
+            string admS = p.isAdmitted ? "1" : "0";
+            string syncS = to_string(synced);
+            const char* params[11] = {
+                idS.c_str(), p.cnic.c_str(), p.name.c_str(), ageS.c_str(),
+                p.condition.c_str(), sevS.c_str(), p.department.c_str(),
+                billS.c_str(), admS.c_str(), queueStatus.c_str(), syncS.c_str()
+            };
+            const char* sql =
+                "INSERT INTO patients "
+                "(id, cnic, name, age, condition, severity, department, bill_amount, is_admitted, queue_status, updated_at, synced) "
+                "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, CURRENT_TIMESTAMP, $11) "
+                "ON CONFLICT (id) DO UPDATE SET "
+                "cnic=EXCLUDED.cnic, name=EXCLUDED.name, age=EXCLUDED.age, condition=EXCLUDED.condition, "
+                "severity=EXCLUDED.severity, department=EXCLUDED.department, bill_amount=EXCLUDED.bill_amount, "
+                "is_admitted=EXCLUDED.is_admitted, queue_status=EXCLUDED.queue_status, "
+                "updated_at=CURRENT_TIMESTAMP, synced=EXCLUDED.synced;";
+            PGresult* res = PQexecParams(pg, sql, 11, nullptr, params, nullptr, nullptr, 0);
+            PQclear(res);
+            return;
+        }
+#endif
         if (!db) return;
         const char* sql =
             "INSERT OR REPLACE INTO patients "
@@ -99,6 +206,17 @@ public:
     }
 
     void updatePatientStatus(int id, bool isAdmitted, const string& queueStatus) {
+#ifdef USE_POSTGRES
+        if (ensurePgConnected()) {
+            string admS = isAdmitted ? "1" : "0";
+            string idS = to_string(id);
+            const char* params[3] = { admS.c_str(), queueStatus.c_str(), idS.c_str() };
+            const char* sql = "UPDATE patients SET is_admitted = $1, queue_status = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $3;";
+            PGresult* res = PQexecParams(pg, sql, 3, nullptr, params, nullptr, nullptr, 0);
+            PQclear(res);
+            return;
+        }
+#endif
         if (!db) return;
         const char* sql = "UPDATE patients SET is_admitted = ?, queue_status = ?, updated_at = CURRENT_TIMESTAMP, synced = 0 WHERE id = ?;";
         sqlite3_stmt* stmt;
@@ -112,6 +230,17 @@ public:
     }
 
     void savePrescription(int patientId, const string& date, const string& medicine, const string& notes, int synced = 0) {
+#ifdef USE_POSTGRES
+        if (ensurePgConnected()) {
+            string pidS = to_string(patientId);
+            string syncS = to_string(synced);
+            const char* params[5] = { pidS.c_str(), date.c_str(), medicine.c_str(), notes.c_str(), syncS.c_str() };
+            const char* sql = "INSERT INTO prescriptions (patient_id, date, medicine, doctor_notes, updated_at, synced) VALUES ($1, $2, $3, $4, CURRENT_TIMESTAMP, $5);";
+            PGresult* res = PQexecParams(pg, sql, 5, nullptr, params, nullptr, nullptr, 0);
+            PQclear(res);
+            return;
+        }
+#endif
         if (!db) return;
         const char* sql = "INSERT INTO prescriptions (patient_id, date, medicine, doctor_notes, updated_at, synced) VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, ?);";
         sqlite3_stmt* stmt;
@@ -201,9 +330,65 @@ public:
                      WardList& wardList,
                      HistoryDLL& historyManager,
                      int& nextPatientId) {
-        if (!db) return;
-
         int maxId = 99;
+
+#ifdef USE_POSTGRES
+        if (ensurePgConnected()) {
+            PGresult* resP = PQexec(pg,
+                "SELECT id, cnic, name, age, condition, severity, department, bill_amount, is_admitted, queue_status "
+                "FROM patients ORDER BY id ASC;");
+            if (PQresultStatus(resP) == PGRES_TUPLES_OK) {
+                int rows = PQntuples(resP);
+                for (int i = 0; i < rows; ++i) {
+                    Patient p;
+                    p.id = stoi(PQgetvalue(resP, i, 0));
+                    p.cnic = PQgetvalue(resP, i, 1);
+                    p.name = PQgetvalue(resP, i, 2);
+                    p.age = stoi(PQgetvalue(resP, i, 3));
+                    p.condition = PQgetvalue(resP, i, 4);
+                    p.severity = stoi(PQgetvalue(resP, i, 5));
+                    p.department = PQgetvalue(resP, i, 6);
+                    p.billAmount = stod(PQgetvalue(resP, i, 7));
+                    p.isAdmitted = stoi(PQgetvalue(resP, i, 8)) != 0;
+                    string queueStatus = PQgetvalue(resP, i, 9);
+                    p.historyHead = p.historyTail = nullptr;
+
+                    if (p.id > maxId) maxId = p.id;
+                    masterBST.insertBST(p);
+                    if (queueStatus == "EMERGENCY") emergencyQueue.insertEmergency(p);
+                    else if (queueStatus == "OPD") opdQueue.enqueueOPD(p);
+                    if (p.isAdmitted) wardList.admitPatient(p);
+                }
+            }
+            PQclear(resP);
+            nextPatientId = maxId + 1;
+
+            PGresult* resPr = PQexec(pg,
+                "SELECT patient_id, date, medicine, doctor_notes FROM prescriptions ORDER BY id ASC;");
+            if (PQresultStatus(resPr) == PGRES_TUPLES_OK) {
+                int rows = PQntuples(resPr);
+                for (int i = 0; i < rows; ++i) {
+                    int pid = stoi(PQgetvalue(resPr, i, 0));
+                    string date = PQgetvalue(resPr, i, 1);
+                    string med = PQgetvalue(resPr, i, 2);
+                    string notes = PQgetvalue(resPr, i, 3);
+                    Patient* p = masterBST.searchByID(pid);
+                    if (p != nullptr) {
+                        historyManager.addPrescription(p, date, med, notes);
+                        Patient* wardP = wardList.findAdmitted(pid);
+                        if (wardP != nullptr) {
+                            wardP->historyHead = p->historyHead;
+                            wardP->historyTail = p->historyTail;
+                        }
+                    }
+                }
+            }
+            PQclear(resPr);
+            return;
+        }
+#endif
+
+        if (!db) return;
         const char* sqlPatients =
             "SELECT id, cnic, name, age, condition, severity, department, bill_amount, is_admitted, queue_status "
             "FROM patients ORDER BY id ASC;";
@@ -244,7 +429,6 @@ public:
         }
         nextPatientId = maxId + 1;
 
-        // Load prescriptions into patient Doubly Linked Lists
         const char* sqlPresc =
             "SELECT patient_id, date, medicine, doctor_notes FROM prescriptions ORDER BY id ASC;";
         if (sqlite3_prepare_v2(db, sqlPresc, -1, &stmt, nullptr) == SQLITE_OK) {

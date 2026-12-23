@@ -72,8 +72,10 @@ int main() {
     db.loadAllData(masterBST, emergencyQueue, opdQueue, wardList, historyManager, nextPatientId);
     httplib::Server svr;
 
-    // Serve static frontend files if available
-    svr.set_mount_point("/", "./frontend");
+    // Serve static frontend files (supports both ./frontend subfolder and root directory)
+    if (!svr.set_mount_point("/", "./frontend")) {
+        svr.set_mount_point("/", ".");
+    }
 
     // Handle CORS preflight requests
     svr.Options(R"(.*)", [](const httplib::Request&, httplib::Response& res) {
@@ -85,7 +87,7 @@ int main() {
     svr.Get("/api/health", [](const httplib::Request&, httplib::Response& res) {
         setCorsHeaders(res);
         lock_guard<mutex> lock(dsaMutex);
-        res.set_content(json({{"status", "ok"}, {"nextId", nextPatientId}, {"message", "Hospital DSA C++ Server Running"}}).dump(), "application/json");
+        res.set_content(json({{"status", "ok"}, {"database", db.getEngineName()}, {"nextId", nextPatientId}, {"message", "Hospital DSA C++ Server Running"}}).dump(), "application/json");
     });
 
     // 1. Register / Add Patient (Auto-increment ID starting at 100 + CNIC)
@@ -515,6 +517,9 @@ int main() {
 
                 masterBST.insertBST(p);
                 db.savePatient(p, qStatus, 1);
+                if (qStatus == "EMERGENCY") emergencyQueue.insertEmergency(p);
+                else if (qStatus == "OPD") opdQueue.enqueueOPD(p);
+                if (p.isAdmitted && wardList.findAdmitted(p.id) == nullptr) wardList.admitPatient(p);
                 if (p.id >= nextPatientId) nextPatientId = p.id + 1;
             }
             for (const auto& pr : body.value("prescriptions", json::array())) {
